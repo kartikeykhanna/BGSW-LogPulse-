@@ -33,6 +33,33 @@ Once dependencies and logs are available locally, the entire run works offline. 
 
 ## Chronological replay and local monitoring
 
+Run the controlled demo from the project folder after installing dependencies. It generates its synthetic log and incident CSV locally.
+
+```bash
+python run_demo.py
+open out/replay-demo/replay.html
+```
+
+### Explain findings with a local model
+
+With [Ollama](https://docs.ollama.com/faq) installed, start its server with cloud features disabled in one terminal.
+
+```bash
+OLLAMA_NO_CLOUD=1 OLLAMA_HOST=127.0.0.1:11434 ollama serve
+```
+
+In another terminal, download a model once, then run the demo with explanations enabled.
+
+```bash
+ollama pull qwen2.5:1.5b
+python run_demo.py --explain-model qwen2.5:1.5b
+open out/replay-demo/replay.html
+```
+
+The same flag works with batch and replay commands. LogPulse requests explanations for up to three selected findings and displays the cited detector facts in the HTML and JSON reports. The model receives measured values and rule signals. Raw log lines, paths, and message templates stay outside the prompt. Detection and severity are computed before the request. If Ollama is unavailable or an explanation includes an unsupported number or evidence ID, the report still shows the deterministic findings.
+
+### Replay an archive
+
 Run a chronological analysis of an archive using fixed windows. The ordinary batch command still generates the original benchmark report.
 
 ```bash

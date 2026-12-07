@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from .explain import explain_findings, explanation_html, explanation_status_html
 from .replay import GLOBAL, LABELS, ReplayEngine, timestamp
 from .report import CSS, _t, chart_timeline
 
@@ -29,7 +30,7 @@ def format_metric(key: str, value: float | None) -> str:
     return f"{value:,.3f}".rstrip("0").rstrip(".") if key not in {"volume", "errors", "warnings"} else f"{value:,.1f}".removesuffix(".0")
 
 
-def evidence_card(row: dict, first: bool) -> str:
+def evidence_card(row: dict, first: bool, model_explanation: dict | None = None) -> str:
     palette = {"high": "high", "medium": "medium", "low": "low"}
     badge = palette.get(row["severity"], "info")
     evidence = [
@@ -70,6 +71,7 @@ def evidence_card(row: dict, first: bool) -> str:
     {classification}
     {f'<p>{explanation}</p>' if explanation else ''}
     {f'<ul>{signals}</ul>' if signals else ''}
+    {explanation_html(model_explanation)}
     <p>{baseline}</p>
     <details{' open' if first else ''}><summary>View measurements and source evidence</summary>
     {_t(pd.DataFrame(evidence))}
@@ -121,7 +123,8 @@ def export_windows(path: Path, windows: list[dict]) -> None:
 
 def write_report(out: Path, engine: ReplayEngine, windows: list[dict], cursor: dict, mode: str,
                  session_scores: pd.DataFrame | None, session_validation: dict | None,
-                 warning_validation: dict | None, precursors: list[dict], cutoff: int | None) -> Path:
+                 warning_validation: dict | None, precursors: list[dict], cutoff: int | None,
+                 explain_model: str | None = None) -> Path:
     stem = "replay" if mode == "replay" else "monitor"
     report = out / f"{stem}.html"
     alerts = [row for row in windows if row["type"] or row["notification"]]
@@ -161,7 +164,18 @@ def write_report(out: Path, engine: ReplayEngine, windows: list[dict], cursor: d
         data = chart_timeline(timeline_frame, f"{engine.config.interval}s")
         timeline = f'<figure><img src="data:image/png;base64,{data}" alt="Recent log volume, errors and flagged windows across all logs"></figure>'
 
-    cards = "".join(evidence_card(row, first=i == 0) for i, row in enumerate(alerts[-30:][::-1]))
+    recent = list(range(len(alerts) - 1, -1, -1))
+    priority = sorted(recent, key=lambda i: (severity.get(alerts[i]["severity"], -1),
+                                              alerts[i]["notification"] is not None), reverse=True)
+    warning = [i for i in recent if alerts[i]["notification"] == "early warning"][:1]
+    informational = [i for i in recent if alerts[i]["severity"] == "informational" and alerts[i]["type"]][:1]
+    indices = list(dict.fromkeys(priority[:23] + warning + informational + recent))[:30]
+    explanations = explain_findings(alerts, explain_model, indices) if explain_model else None
+    if explanations:
+        print(f"Local explanations: {explanations['status']}")
+    by_index = explanations["findings"] if explanations else {}
+    cards = "".join(evidence_card(alerts[index], first=i == 0, model_explanation=by_index.get(str(index)))
+                    for i, index in enumerate(indices))
     warning_metrics = (
         _t(pd.DataFrame([{"Measure": key.replace("_", " ").capitalize(), "Value": value}
                          for key, value in warning_validation.items()])) if warning_validation
@@ -208,7 +222,8 @@ Possible source gaps · {cursor['gaps']:,}.</p></section>
 <p>The chart shows up to 500 recent windows across all logs. Individual service findings appear below.</p>
 {timeline or '<p>Waiting for the first complete window.</p>'}</section>
 <section id="findings"><h2>Findings and evidence</h2>
-<p>Up to 30 recent findings. Expected ranges reflect earlier baseline windows. A high score indicates a larger deviation from recent activity.</p>
+<p>Up to 30 findings, starting with the highest-severity windows. The selection also includes a warning and an informational spike when available. Expected ranges reflect earlier baseline windows.</p>
+{explanation_status_html(explanations)}
 {cards or '<p>No findings yet.</p>'}</section>
 <section id="warnings"><h2>Warnings and incidents</h2>
 <p>The table shows warnings that preceded detected incidents in the same scope. Lead times use window closing timestamps. Recovery requires two consecutive windows with activity and normal or informational severity.</p>
@@ -229,6 +244,8 @@ Possible source gaps · {cursor['gaps']:,}.</p></section>
         "session_validation": session_validation, "warning_validation": warning_validation,
         "precursor_candidates": precursors, "precursor_cutoff": timestamp(cutoff) if cutoff is not None else None,
     }
+    if explanations:
+        findings["decision_explanations"] = explanations
     write_text(out / f"{stem}_findings.json", json.dumps(findings, indent=2, allow_nan=False))
     export_windows(out / f"{stem}_windows.csv", windows)
     write_text(report, page)

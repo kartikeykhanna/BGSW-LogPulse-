@@ -20,7 +20,7 @@ from logpulse.agent import AgentConfig, LogAnalysisAgent  # noqa: E402
 from logpulse.report import build_report  # noqa: E402
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description="LogPulse Day-1 offline log analysis agent")
     ap.add_argument("--input", required=True, help="raw log file")
     ap.add_argument("--mode", choices=["batch", "replay", "watch"], default="batch",
@@ -34,6 +34,8 @@ def main():
     ap.add_argument("--sim-th", type=float, default=0.4, help="Drain similarity threshold")
     # Older demo commands still pass this flag. All runs are now local.
     ap.add_argument("--no-llm", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument("--explain-model", metavar="MODEL",
+                    help="explain selected findings with an installed local Ollama model (batch or replay)")
     ap.add_argument("--out", help="output folder (defaults to a folder under out/ based on input and mode)")
     ap.add_argument("--warmup", type=int, default=8, help="accepted windows before a scoped replay baseline is ready")
     ap.add_argument("--lookback", type=int, default=24, help="maximum history windows in each replay baseline")
@@ -43,7 +45,7 @@ def main():
     ap.add_argument("--evaluation-start", help="UTC timestamp marking the start of the replay evaluation period")
     ap.add_argument("--poll-seconds", type=float, default=2, help="wait between watch-mode polls")
     ap.add_argument("--once", action="store_true", help="watch mode only: read available complete lines and exit")
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
 
     if not os.path.isfile(a.input):
         ap.error(
@@ -54,12 +56,16 @@ def main():
         ap.error(f"--labels must point to an existing labels file. Checked {os.path.abspath(a.labels)!r}.")
     if a.max_lines is not None and a.max_lines < 1:
         ap.error("--max-lines must be positive.")
-    if a.incidents and (a.mode != "replay" or not os.path.isfile(a.incidents)):
-        ap.error("--incidents requires replay mode and an existing incident CSV.")
+    if a.incidents and a.mode != "replay":
+        ap.error("--incidents requires --mode replay.")
+    if a.incidents and not os.path.isfile(a.incidents):
+        ap.error(f"--incidents must point to an existing CSV. Checked {os.path.abspath(a.incidents)!r}.")
     if a.evaluation_start and not a.incidents:
         ap.error("--evaluation-start requires --incidents.")
     if a.once and a.mode != "watch":
         ap.error("--once requires watch mode.")
+    if a.explain_model and (a.mode == "watch" or a.no_llm):
+        ap.error("--explain-model requires batch or replay mode and cannot be combined with --no-llm.")
 
     name = Path(a.input).stem
     if a.mode != "batch":
@@ -95,7 +101,7 @@ def main():
                       max_lines=a.max_lines, baseline_frac=a.baseline_frac, contamination=a.contamination,
                       sim_th=a.sim_th)
     R = LogAnalysisAgent(cfg).run()
-    paths = build_report(R, out)
+    paths = build_report(R, out, a.explain_model)
     print("\nKey findings:")
     for b in R["insights"]["key_findings"]:
         print("  -", b)

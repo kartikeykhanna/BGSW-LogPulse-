@@ -1,26 +1,11 @@
 import json
 import tempfile
 import unittest
-from datetime import datetime, timedelta
 from pathlib import Path
 
 from logpulse.monitor import LogSource, Store, discover_precursors, evaluate_warnings
 from logpulse.replay import GLOBAL, ReplayConfig, ReplayEngine
-
-
-def example():
-    start = datetime(2024, 1, 1)
-    for window in range(29):
-        moment = start + timedelta(minutes=5 * window)
-        count = 100 if window == 13 else 20
-        for i in range(count):
-            yield f"{moment:%y%m%d %H%M%S} 1 INFO dfs.DataNode: Received block blk_{i} from 10.0.0.1"
-        if window == 19:
-            for i in range(16):
-                yield f"{moment:%y%m%d %H%M%S} 1 WARN dfs.DataNode: Disk queue is slow for block blk_{i}"
-        if window == 21:
-            for i in range(55):
-                yield f"{moment:%y%m%d %H%M%S} 1 FATAL dfs.DataNode: Exception writing block blk_{i}"
+from run_demo import INCIDENT_TIME, demo_lines
 
 
 def process(engine, lines, offset=0):
@@ -30,7 +15,7 @@ def process(engine, lines, offset=0):
 
 class ReplayTests(unittest.TestCase):
     def test_future_append_and_restart_preserve_closed_windows(self):
-        lines = list(example())
+        lines = list(demo_lines())
         split = next(i for i, line in enumerate(lines) if "014500" in line)
         prefix = ReplayEngine(ReplayConfig(), "auto")
         process(prefix, lines[:split])
@@ -53,11 +38,11 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(opened["end"] - warning["end"], 600)
         self.assertEqual(opened["metrics"]["errors"]["expected"], 0)
         self.assertEqual(opened["metrics"]["errors"]["observed"], 55)
-        self.assertTrue(opened["snippets"][0]["text"].startswith("240101 014500"))
+        self.assertTrue(opened["snippets"][0]["text"].startswith(f"{INCIDENT_TIME:%y%m%d %H%M%S}"))
 
     def test_late_line_does_not_change_scored_history(self):
         engine = ReplayEngine(ReplayConfig(), "hdfs")
-        lines = list(example())
+        lines = list(demo_lines())
         process(engine, lines)
         before = len(engine.windows)
         process(engine, lines[:1])
@@ -66,11 +51,11 @@ class ReplayTests(unittest.TestCase):
 
     def test_warning_evaluation_matches_independent_scope_and_timestamp(self):
         engine = ReplayEngine(ReplayConfig(), "hdfs")
-        process(engine, example())
+        process(engine, demo_lines())
         with tempfile.TemporaryDirectory() as directory:
             labels = Path(directory) / "incidents.csv"
             labels.write_text(
-                "timestamp,scope\n2024-01-01T01:45:00Z,service:DataNode\n"
+                f"timestamp,scope\n{INCIDENT_TIME.isoformat()},service:DataNode\n"
                 "2024-01-01T01:55:00Z,service:AnotherService\n",
                 encoding="utf-8",
             )
@@ -79,11 +64,11 @@ class ReplayTests(unittest.TestCase):
             self.assertEqual(result["missed_incidents"], 1)
             self.assertEqual(result["matched_warnings"], 1)
             self.assertEqual(result["false_warnings"], 0)
-            self.assertEqual(result["median_lead_minutes"], 5.0)
+            self.assertEqual(result["median_lead_minutes"], 5.317)
 
     def test_precursor_discovery_respects_evaluation_cutoff(self):
         engine = ReplayEngine(ReplayConfig(), "hdfs")
-        process(engine, example())
+        process(engine, demo_lines())
         onset = next(w["end"] for w in engine.windows if w["notification"] == "incident opened")
         self.assertTrue(discover_precursors(engine.windows, 1200, None))
         self.assertEqual(discover_precursors(engine.windows, 1200, onset), [])

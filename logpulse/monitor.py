@@ -347,7 +347,8 @@ def run_chronological(args, out: Path, config: ReplayConfig) -> None:
                         finally:
                             target.close()
                     report = write_report(out, engine, windows, source.cursor, args.mode,
-                                          session_scores, session_validation, warning_validation, precursors, cutoff)
+                                          session_scores, session_validation, warning_validation, precursors, cutoff,
+                                          explain_model=args.explain_model)
                     print(f"Report: {report}", flush=True)
                     refresh = False
                 if offline or args.once:

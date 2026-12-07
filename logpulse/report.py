@@ -15,6 +15,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
+from .explain import explain_findings, explanation_html, explanation_status_html  # noqa: E402
 from .parser import save_structured  # noqa: E402
 
 INK, MUTED, GRID = "#1f2937", "#6b7280", "#e5e7eb"
@@ -128,6 +129,8 @@ pre{background:#13233b;color:#eff5ff;padding:10px 12px;border-radius:7px;white-s
 .card h3{margin:6px 0}.signals{display:flex;flex-wrap:wrap;gap:6px 18px;margin:10px 0}
 .signals div{min-width:70px}.signals dt{font-size:12px;color:var(--muted)}.signals dd{margin:0;font-weight:650}
 details{margin:10px 0}summary{cursor:pointer;color:var(--accent);font-weight:600}
+.model-explanation{padding:10px 14px;margin:14px 0;background:#f1f5fb;border-left:3px solid var(--accent)}
+.model-explanation h4{margin:0 0 4px}.model-explanation p{margin-bottom:6px}
 :focus-visible{outline:2px solid #2563eb;outline-offset:3px}
 """
 
@@ -149,7 +152,7 @@ def _t(df: pd.DataFrame) -> str:
     return f'<div class="table-wrap">{table}</div>'
 
 
-def _finding_card(finding: dict, show_evidence: bool = False) -> str:
+def _finding_card(finding: dict, show_evidence: bool = False, model_explanation: dict | None = None) -> str:
     kind = finding["type"]
     severity = finding["severity"]
     label = "Informational" if severity == "info" else f"{severity.title()} severity"
@@ -184,6 +187,7 @@ def _finding_card(finding: dict, show_evidence: bool = False) -> str:
       <dl class="signals">{counts}</dl>
       {entities}
       <p><strong>Signals observed</strong></p><ul>{signals}</ul>
+      {explanation_html(model_explanation)}
       <details{' open' if show_evidence else ''}><summary>View log evidence and event patterns</summary>
         <h4>Representative log lines</h4>{snippets or '<p class="muted">No log lines were available for this window.</p>'}
         <h4>Event patterns in this window</h4>
@@ -193,7 +197,7 @@ def _finding_card(finding: dict, show_evidence: bool = False) -> str:
     </article>"""
 
 
-def build_report(R: dict, out_dir: str) -> dict:
+def build_report(R: dict, out_dir: str, explain_model: str | None = None) -> dict:
     os.makedirs(out_dir, exist_ok=True)
     df, win, ov, ing = R["df"], R["windows"], R["overview"], R["ingest"]
     paths = {}
@@ -209,6 +213,10 @@ def build_report(R: dict, out_dir: str) -> dict:
         "validation": R["validation"], "anomalies": R["evidence"], "early_warning": R["early"],
         "agent_trace": R["trace"],
     }
+    explanations = explain_findings(R["evidence"], explain_model) if explain_model else None
+    if explanations:
+        findings["decision_explanations"] = explanations
+        print(f"Local explanations: {explanations['status']}")
     with open(os.path.join(out_dir, "findings.json"), "w") as fh:
         json.dump(findings, fh, indent=2, default=str)
     paths["findings_json"] = os.path.join(out_dir, "findings.json")
@@ -241,7 +249,9 @@ def build_report(R: dict, out_dir: str) -> dict:
     findings_li = "".join(f"<li>{html.escape(b)}</li>" for b in R["insights"]["key_findings"])
     day2_li = "".join(f"<li>{html.escape(b)}</li>" for b in R["insights"]["day2_handoff"])
 
-    cards = "".join(_finding_card(e, show_evidence=i == 0) for i, e in enumerate(R["evidence"]))
+    by_index = explanations["findings"] if explanations else {}
+    cards = "".join(_finding_card(e, show_evidence=i == 0, model_explanation=by_index.get(str(i)))
+                    for i, e in enumerate(R["evidence"]))
     ranked = '<p>Windows are ranked by severity and then by anomaly score. Higher deviation scores indicate larger changes from the detector’s baseline.</p>'
     findings_section = ranked + cards if cards else '<p>No anomalous or informational windows were flagged.</p>'
 
@@ -325,7 +335,7 @@ def build_report(R: dict, out_dir: str) -> dict:
     {chart('latency', 'Median and 95th percentile response time by window')}
     {chart('heat', 'Error counts by service or component over time')}
   </section>
-  <section id="findings"><h2>Findings and evidence</h2>{findings_section}</section>
+  <section id="findings"><h2>Findings and evidence</h2>{explanation_status_html(explanations)}{findings_section}</section>
   <section id="warnings"><h2>Earlier warning signals</h2>
     {warning_summary}
     <p>Lead time is the gap between an earlier flag and the start of a detected incident in the recorded logs. This analysis looks back after the incident has been identified.</p>
