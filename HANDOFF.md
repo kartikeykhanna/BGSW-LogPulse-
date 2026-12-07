@@ -18,16 +18,15 @@
     cd ..
 
 ## Run
-    python run_day1.py --input data/BGL.log --max-lines 300000 --window 5min --no-llm
-    python run_day1.py --input data/HDFS.log --labels data/preprocessed/anomaly_label.csv --window 5min --max-lines 2000000 --no-llm
+    python run_day1.py --input data/BGL.log --max-lines 300000 --window 5min
+    python run_day1.py --input data/HDFS.log --labels data/preprocessed/anomaly_label.csv --window 5min --max-lines 2000000
     cat data/openstack_normal1.log data/openstack_abnormal.log > data/openstack_combined.log
-    python run_day1.py --input data/openstack_combined.log --labels data/anomaly_labels.txt --window 1min --baseline-frac 0.4 --no-llm
+    python run_day1.py --input data/openstack_combined.log --labels data/anomaly_labels.txt --window 1min --baseline-frac 0.4
 
 ## Still to do for Day 1
-1. LLM narrative: set LLM_API_KEY / LLM_BASE_URL / LLM_MODEL (Groq) and rerun without --no-llm. Never commit the key.
-2. Validate against the organisers' known failure scenario. Screenshot the window, evidence, first warning and lead time.
-3. Checkpoint slides: how we explored / key patterns / early risk signals, plus the results table.
-4. Optional: AIT repo evaluate.py baselines for comparison; a Streamlit dashboard.
+1. Validate against the organisers' known failure scenario. Screenshot the window, evidence, first warning and lead time.
+2. Prepare checkpoint slides covering ingestion, key patterns, early risk signals, and the results table.
+3. Compare against the AIT `evaluate.py` baselines or build a Streamlit dashboard if time permits.
 
 ## Day 2 plan
-Correlation graph (services/nodes), failure prediction ("failure in the next H min", chronological split, report lead time) on BGL, and an LLM advisor using findings.json.
+Build a service and node correlation graph, evaluate BGL failure prediction with a chronological split and lead times, and define local investigation rules based on `findings.json`.

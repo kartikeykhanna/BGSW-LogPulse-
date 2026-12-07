@@ -33,4 +33,4 @@
 ## Day 2 hand-off
 - Correlate: use the incident list + affected services/nodes to build a co-occurrence / lag graph and rank root-cause candidates.
 - Predict: turn the precursor events/metrics into features over a sliding window and train a 'failure within next H minutes' classifier (chronological split, report lead time).
-- Recommend: feed each incident's evidence pack to the LLM advisor for cause hypotheses + preventive actions.
+- Use incident evidence to define local rules for prioritising investigation steps.

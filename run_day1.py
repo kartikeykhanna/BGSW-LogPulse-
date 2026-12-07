@@ -17,7 +17,7 @@ from logpulse.report import build_report  # noqa: E402
 
 
 def main():
-    ap = argparse.ArgumentParser(description="LogPulse Day-1 log analysis agent")
+    ap = argparse.ArgumentParser(description="LogPulse Day-1 offline log analysis agent")
     ap.add_argument("--input", required=True, help="raw log file")
     ap.add_argument("--format", default="auto", choices=["auto", "bgl", "thunderbird", "hdfs", "openstack", "generic"])
     ap.add_argument("--labels", help="HDFS anomaly_label.csv or OpenStack anomaly_labels.txt (BGL labels are inline)")
@@ -26,14 +26,23 @@ def main():
     ap.add_argument("--baseline-frac", type=float, default=0.3, help="first fraction of time used as 'normal' baseline")
     ap.add_argument("--contamination", type=float, default=0.05, help="Isolation Forest expected outlier share")
     ap.add_argument("--sim-th", type=float, default=0.4, help="Drain similarity threshold")
-    ap.add_argument("--no-llm", action="store_true", help="skip the LLM narrative even if LLM_API_KEY is set")
+    # Older demo commands still pass this flag. All runs are now local.
+    ap.add_argument("--no-llm", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--out", default=None, help="output folder (default: out/<input name>)")
     a = ap.parse_args()
+
+    if not os.path.isfile(a.input):
+        ap.error(
+            f"--input must point to an existing log file. Checked {os.path.abspath(a.input)!r}. "
+            "Use the path to your local log or see the dataset setup in HANDOFF.md."
+        )
+    if a.labels and not os.path.isfile(a.labels):
+        ap.error(f"--labels must point to an existing labels file. Checked {os.path.abspath(a.labels)!r}.")
 
     out = a.out or os.path.join("out", os.path.splitext(os.path.basename(a.input))[0])
     cfg = AgentConfig(input_path=a.input, fmt=a.format, labels_path=a.labels, window=a.window,
                       max_lines=a.max_lines, baseline_frac=a.baseline_frac, contamination=a.contamination,
-                      sim_th=a.sim_th, use_llm=not a.no_llm)
+                      sim_th=a.sim_th)
     R = LogAnalysisAgent(cfg).run()
     paths = build_report(R, out)
     print("\nKey findings:")

@@ -9,6 +9,9 @@ raw logs ─► 1 Ingest & explore ─► 2 Parse (mask + Drain) ─► 3 Key ev
 ```
 
 ## Quick start
+
+Supply a local log file with `--input`. The raw benchmark datasets are downloaded separately. See [dataset setup](HANDOFF.md#setup) for HDFS, BGL, and OpenStack.
+
 ```bash
 pip install -r requirements.txt
 python run_day1.py --input path/to/BGL.log                      # BGL labels are inline -> auto validation
@@ -24,13 +27,9 @@ Lines the format regex can't parse are kept through the generic parser, never dr
 
 Speed: about 35k lines/s on one core (500k lines in about 14 s). Full BGL (4.7M) takes about 2–3 min. For full HDFS (11M) use `--max-lines` first or a machine with ≥16 GB RAM.
 
-### Optional: LLM narrative (the "agent brain")
-```bash
-export LLM_API_KEY=...                                   # any OpenAI-compatible endpoint
-export LLM_BASE_URL=https://api.groq.com/openai/v1       # Groq / OpenAI / Gemini-compat / Ollama
-export LLM_MODEL=llama-3.3-70b-versatile
-```
-The LLM only sees the compact **evidence pack** (findings, anomalies with log snippets, precursors), never raw logs, and is told not to invent facts. If no key is set, or the call fails, a rule-based summary is used.
+### Local analysis and reporting
+
+Once dependencies and logs are available locally, the entire run works offline. Anomaly detection uses rules and Isolation Forest fitted locally on the input. The agent uses deterministic rules to write key findings from the computed metrics, highest-priority alert, and earlier warning signals. The HTML and Markdown reports show the findings alongside log evidence, and the JSON retains the structured results.
 
 ## How each Day-1 step is implemented
 | Slide step | Module | What it does |
@@ -46,14 +45,14 @@ The LLM only sees the compact **evidence pack** (findings, anomalies with log sn
 
 ## Outputs (`out/<name>/`)
 - `report.html`: the checkpoint demo (self-contained, works offline)
-- `findings.json`: the full evidence pack for Day-2 correlation, prediction and the LLM advisor
+- `findings.json` contains structured findings, anomaly evidence, early-warning signals, validation, and the agent trace.
 - `findings.md`: key findings for slides
 - `structured_logs.parquet|csv`, `templates.csv`, `window_metrics.csv`, `session_scores.csv`
 
 ## Using the organisers' AIT repo alongside this
 `ait-aecid/anomaly-detection-log-datasets` gives hand-checked templates (`<dataset>_parse.py`), samples and baseline F1 scores (`evaluate.py`).
 Quote their baselines in the demo (count-vector clustering F1 ≈ 0.96 on HDFS, new-event detection F1 ≈ 0.99 on BGL).
-Use this agent for what their scripts don't do: time-window metrics, evidence, benign-vs-real classification, early-warning lead times and the agent/LLM layer.
+LogPulse adds time-window metrics, alert evidence, benign spike classification, and early-warning lead times in an offline report.
 
 ## Talking points for the Day-1 checkpoint
 1. **How we explored:** format, time range, services, levels, parse rate, number of templates, and the top templates chart.

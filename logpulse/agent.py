@@ -1,22 +1,13 @@
 """Milestone 2 - the Log Analysis Agent.
 
 The agent runs a fixed plan of tools (ingest -> parse -> metrics -> detect -> evidence -> insights),
-keeps a trace of every step (shown in the report), and writes the findings.
-If an LLM is configured it writes the narrative summary from the *evidence pack only*
-(never raw logs), otherwise a deterministic rule-based summary is produced.
-
-LLM config (any OpenAI-compatible endpoint: OpenAI, Groq, Gemini, Ollama, ...):
-    export LLM_API_KEY=...            # required to enable
-    export LLM_BASE_URL=https://api.groq.com/openai/v1     # default: https://api.openai.com/v1
-    export LLM_MODEL=llama-3.3-70b-versatile               # default: gpt-4o-mini
+keeps a trace of each step, and summarizes the computed evidence with deterministic rules.
 """
 from __future__ import annotations
 
-import json
-import os
 import time
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Optional
 
 import numpy as np
 import pandas as pd
@@ -34,7 +25,6 @@ class AgentConfig:
     baseline_frac: float = 0.3
     contamination: float = 0.05
     sim_th: float = 0.4
-    use_llm: bool = True
 
 
 @dataclass
@@ -104,15 +94,14 @@ class LogAnalysisAgent:
         R.update(dict(df=df, templates=templates, metrics=metrics, counts=counts, svc_err=svc_err,
                       key_events=key_ev, overview=ov, ingest=ingest, window=window, windows=win,
                       evidence=evidence, early=early, sessions=sessions, validation=validation))
-        R["insights"] = self._step("5. summarise insights", self.insights)
-        R["llm_summary"] = self._step("5b. LLM narrative (optional)", self.llm_summary) if c.use_llm else None
+        R["insights"] = self._step("5. summarise findings (local rules)", self.insights)
         R["trace"] = self.state.trace
         return R
 
     # ------------------------------------------------------------------ insights
     def insights(self) -> dict:
         R = self.state.results
-        ov, win, ev, early = R["overview"], R["windows"], R["evidence"], R["early"]
+        ov, win, early = R["overview"], R["windows"], R["early"]
         anom = win[win["is_anomaly"] == 1]
         df = R["df"]
         aff_col = "service" if df["service"].notna().any() else "component"
@@ -132,6 +121,13 @@ class LogAnalysisAgent:
         if anom.shape[0]:
             bt = anom["anomaly_type"].value_counts().to_dict()
             bullets.append("Anomaly types: " + ", ".join(f"{k}={v}" for k, v in bt.items()) + ".")
+        top_alert = next((e for e in R["evidence"] if e["severity"] != "info"), None)
+        if top_alert:
+            kind = top_alert["type"].replace("_", " ")
+            bullets.append(
+                f"Start with the {top_alert['severity']}-severity {kind} at {top_alert['window_start']}. "
+                f"Signals include {top_alert['reasons'].replace('; ', ', ')}."
+            )
         if early["precursor_events"]:
             p = early["precursor_events"][0]
             bullets.append(f"Strongest early-warning signal: [{p['event_id']}] '{p['template'][:90]}' appears in "
@@ -153,45 +149,6 @@ class LogAnalysisAgent:
         day2 = [
             "Correlate: use the incident list + affected services/nodes to build a co-occurrence / lag graph and rank root-cause candidates.",
             "Predict: turn the precursor events/metrics into features over a sliding window and train a 'failure within next H minutes' classifier (chronological split, report lead time).",
-            "Recommend: feed each incident's evidence pack to the LLM advisor for cause hypotheses + preventive actions.",
+            "Use incident evidence to define local rules for prioritising investigation steps.",
         ]
         return {"key_findings": bullets, "top_affected": top_aff, "day2_handoff": day2}
-
-    # ------------------------------------------------------------------ LLM
-    def evidence_pack(self, max_incidents: int = 6) -> dict:
-        R = self.state.results
-        return {
-            "dataset": R["ingest"], "overview": {k: v for k, v in R["overview"].items() if k != "levels"},
-            "window": R["window"], "key_findings": R["insights"]["key_findings"],
-            "top_anomalies": [{k: e[k] for k in ["window_start", "type", "severity", "reasons", "affected", "top_events", "log_snippets"]}
-                              for e in R["evidence"] if e["type"] != "benign_volume_spike"][:max_incidents],
-            "early_warning": R["early"]["precursor_events"][:6],
-        }
-
-    def llm_summary(self) -> Optional[str]:
-        key = os.getenv("LLM_API_KEY")
-        if not key:
-            self._note("LLM_API_KEY not set - using rule-based summary")
-            return None
-        import requests
-        base = os.getenv("LLM_BASE_URL", "https://api.openai.com/v1").rstrip("/")
-        model = os.getenv("LLM_MODEL", "gpt-4o-mini")
-        prompt = (
-            "You are a site-reliability engineer. Using ONLY the evidence JSON below, write a concise Day-1 log "
-            "analysis brief in markdown with sections: 1) What the system is & how logs look, 2) Key patterns found, "
-            "3) Top anomalies (cite window time, event ids and a log snippet for each), 4) Early signals that indicate "
-            "risk, 5) Hypotheses to test on Day 2 (correlation & prediction). Do not invent facts not in the evidence.\n\n"
-            + json.dumps(self.evidence_pack(), default=str)[:60000]
-        )
-        try:
-            r = requests.post(f"{base}/chat/completions", timeout=120,
-                              headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-                              json={"model": model, "temperature": 0.2,
-                                    "messages": [{"role": "user", "content": prompt}]})
-            r.raise_for_status()
-            txt = r.json()["choices"][0]["message"]["content"]
-            self._note(f"LLM summary generated with {model}")
-            return txt
-        except Exception as e:  # never let the LLM break the pipeline
-            self._note(f"LLM call failed ({e}); using rule-based summary")
-            return None
