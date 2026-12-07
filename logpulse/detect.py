@@ -41,6 +41,7 @@ def robust_z(series: pd.Series, lookback: int = 24, min_periods: int = 5, counts
 def detect_windows(df: pd.DataFrame, metrics: pd.DataFrame, counts: pd.DataFrame,
                    baseline_frac: float = 0.3, contamination: float = 0.05,
                    min_errors: int = 3, seed: int = 42) -> pd.DataFrame:
+    #Statistical,new event types, if
     w = metrics.copy()
     nonempty = w["volume"] > 0
     w["z_volume"] = robust_z(w["volume"], counts=True)
