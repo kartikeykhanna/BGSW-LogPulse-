@@ -8,9 +8,6 @@ implementation is dependency-free so the pipeline runs anywhere.
 from __future__ import annotations
 
 import re
-from collections import defaultdict
-from typing import Optional
-
 import pandas as pd
 
 # Order matters: specific patterns first.
@@ -103,17 +100,48 @@ class Drain:
         self._cache[masked] = best.cid
         return best.cid
 
+    def snapshot(self) -> dict:
+        def save_tree(node):
+            return {
+                key: [cluster.cid for cluster in value] if key == "__leaf__" else save_tree(value)
+                for key, value in node.items()
+            }
+
+        return {
+            "clusters": [[cluster.tokens, cluster.size] for cluster in self.clusters],
+            "tree": save_tree(self.tree),
+            "cache": self._cache,
+        }
+
+    def restore(self, state: dict) -> None:
+        def load_tree(node):
+            return {
+                key: [self.clusters[cid] for cid in value] if key == "__leaf__" else load_tree(value)
+                for key, value in node.items()
+            }
+
+        self.clusters = []
+        for cid, (tokens, size) in enumerate(state["clusters"]):
+            cluster = _Cluster(cid, tokens)
+            cluster.size = size
+            self.clusters.append(cluster)
+        self.tree = {int(length): load_tree(node) for length, node in state["tree"].items()}
+        self._cache = state["cache"].copy()
+
+
+def assign_templates(df: pd.DataFrame, drain: Drain) -> pd.DataFrame:
+    masked = df["content"].fillna("").astype(str).map(mask)
+    cids = [drain.add(message) for message in masked]
+    df = df.copy()
+    df["masked"] = masked
+    df["event_id"] = [f"E{cid + 1}" for cid in cids]
+    df["template"] = [drain.clusters[cid].template for cid in cids]
+    return df
+
 
 def parse_templates(df: pd.DataFrame, sim_th: float = 0.4, depth: int = 4) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Adds `masked`, `event_id`, `template` columns. Returns (df, templates_table)."""
-    drain = Drain(depth=depth, sim_th=sim_th)
-    masked = df["content"].fillna("").astype(str).map(mask)
-    cids = [drain.add(m) for m in masked]
-    tpl = {c.cid: c.template for c in drain.clusters}
-    df = df.copy()
-    df["masked"] = masked
-    df["event_id"] = ["E%d" % (c + 1) for c in cids]
-    df["template"] = [tpl[c] for c in cids]
+    df = assign_templates(df, Drain(depth=depth, sim_th=sim_th))
     templates = (
         df.groupby(["event_id", "template"])
         .agg(count=("line_no", "size"), first_seen=("timestamp", "min"), last_seen=("timestamp", "max"))

@@ -99,26 +99,98 @@ def chart_latency(win: pd.DataFrame) -> str:
 
 # ---------------------------------------------------------------------------------------------- HTML
 CSS = """
-body{font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1f2937;max-width:1180px;margin:28px auto;padding:0 20px;line-height:1.45}
-h1{font-size:26px;margin:0}h2{font-size:18px;margin:34px 0 8px;border-bottom:2px solid #e5e7eb;padding-bottom:4px}
-h3{font-size:14px;margin:16px 0 6px}.sub{color:#6b7280;margin:4px 0 18px}
-.kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}.kpi{background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;padding:10px}
-.kpi b{display:block;font-size:20px}.kpi span{font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:.04em}
-table{border-collapse:collapse;width:100%;font-size:12px;margin:6px 0}th,td{border-bottom:1px solid #e5e7eb;padding:5px 7px;text-align:left;vertical-align:top}
-th{background:#f3f4f6;font-weight:600}code,pre{font-family:SFMono-Regular,Menlo,Consolas,monospace;font-size:11px}
-pre{background:#0f172a;color:#e2e8f0;padding:8px 10px;border-radius:6px;white-space:pre-wrap;word-break:break-all;margin:4px 0}
-.pill{display:inline-block;padding:1px 8px;border-radius:10px;font-size:11px;font-weight:600;color:#fff}
-.high{background:#dc2626}.medium{background:#f59e0b}.low{background:#7c3aed}.info{background:#9ca3af}
-.card{border:1px solid #e5e7eb;border-radius:8px;padding:10px 14px;margin:10px 0}.muted{color:#6b7280}
-img{max-width:100%}.ok{color:#059669}ul{margin:6px 0 6px 18px;padding:0}
+:root{color-scheme:light;--ink:#18263a;--muted:#526176;--line:#dbe3ed;--paper:#fff;--wash:#f2f5f9;--accent:#1d4ed8}
+*{box-sizing:border-box}
+body{margin:0;background:var(--wash);color:var(--ink);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.shell{width:min(100% - 32px,1120px);margin-inline:auto}
+header{background:#13233b;color:#fff;padding:38px 0 24px}
+h1{margin:0;font-size:clamp(30px,5vw,50px);line-height:1.1;letter-spacing:-.04em}
+h2{margin:0 0 8px;font-size:clamp(21px,3vw,27px);line-height:1.22;letter-spacing:-.02em}
+h3{font-size:17px;margin:18px 0 6px}
+p{margin:6px 0 14px}header p{color:#d8e5f8;overflow-wrap:anywhere}a{color:var(--accent)}
+nav{display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:22px}
+nav a{color:#e6efff;text-underline-offset:4px}
+main{padding:24px 0 48px}
+section{margin:18px 0;padding:clamp(14px,3vw,26px);border:1px solid var(--line);border-radius:14px;background:var(--paper);scroll-margin-top:16px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px;margin-bottom:18px}
+.kpi{background:#f6f8fc;border:1px solid var(--line);border-radius:9px;padding:10px 12px}
+.kpi b{display:block;font-size:22px;font-variant-numeric:tabular-nums}.kpi span,.muted{color:var(--muted)}
+ul{margin:8px 0;padding-left:22px}li+li{margin-top:4px}
+figure{margin:12px 0}img{display:block;width:auto;max-width:100%;height:auto}
+.table-wrap{overflow:auto}table{border-collapse:collapse;width:100%;font-size:13px;margin:6px 0}
+th,td{border-bottom:1px solid var(--line);padding:7px 9px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+th{background:#f1f5fa;font-weight:650}code,pre{font:12px/1.5 ui-monospace,Menlo,Consolas,monospace}
+pre{background:#13233b;color:#eff5ff;padding:10px 12px;border-radius:7px;white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0}
+.pill{display:inline-block;padding:2px 8px;border-radius:100px;font-size:12px;font-weight:650}
+.high{background:#fee2e2;color:#991b1b}.medium{background:#fef3c7;color:#78350f}
+.low{background:#ede9fe;color:#5b21b6}.info{background:#e2e8f0;color:#334155}
+.card{border:1px solid var(--line);border-radius:10px;padding:14px;margin:12px 0;overflow-wrap:anywhere}
+.card h3{margin:6px 0}.signals{display:flex;flex-wrap:wrap;gap:6px 18px;margin:10px 0}
+.signals div{min-width:70px}.signals dt{font-size:12px;color:var(--muted)}.signals dd{margin:0;font-weight:650}
+details{margin:10px 0}summary{cursor:pointer;color:var(--accent);font-weight:600}
+:focus-visible{outline:2px solid #2563eb;outline-offset:3px}
 """
 
+FINDING_EXPLANATIONS = {
+    "benign_volume_spike": "Log volume rose and the rules classified the window as informational.",
+    "error_burst": "The number or share of error lines rose above the detector's threshold.",
+    "new_failure_mode": "A warning or error message pattern appeared for the first time after the initial baseline.",
+    "latency_degradation": "The measured p95 rose above the detector's threshold. The p95 is the time at or below which 95% of measured responses finished.",
+    "log_silence": "Log volume fell sharply. Check the service and whether its collector is still receiving logs.",
+    "warning_buildup": "The warning count rose above the detector's threshold.",
+    "behaviour_change": "The mix of message patterns was unusual and another signal supported the flag.",
+}
 
-def _t(df: pd.DataFrame, cols=None, fmt=None) -> str:
+
+def _t(df: pd.DataFrame) -> str:
     if df is None or len(df) == 0:
-        return "<p class=muted>None.</p>"
-    d = df[cols] if cols else df
-    return d.to_html(index=False, escape=True, border=0, float_format=lambda x: f"{x:,.3f}")
+        return "<p class=muted>No results for this run.</p>"
+    table = df.to_html(index=False, escape=True, border=0, na_rep="—", float_format=lambda x: f"{x:,.3f}")
+    return f'<div class="table-wrap">{table}</div>'
+
+
+def _finding_card(finding: dict, show_evidence: bool = False) -> str:
+    kind = finding["type"]
+    severity = finding["severity"]
+    label = "Informational" if severity == "info" else f"{severity.title()} severity"
+    metrics = finding["metrics"]
+    values = [
+        ("Log lines", f"{metrics['volume']:,}"), ("Errors", f"{metrics['errors']:,}"),
+        ("Warnings", f"{metrics['warnings']:,}"), ("Error rate", f"{metrics['error_rate']:.1%}"),
+        ("New patterns", f"{metrics['new_events']:,}"),
+    ]
+    if "resp_p95" in metrics:
+        values.append(("p95 response", f"{metrics['resp_p95']:.2f} s"))
+    counts = "".join(f"<div><dt>{label}</dt><dd>{value}</dd></div>" for label, value in values)
+    affected = ", ".join(f"{name} ({count:,})" for name, count in finding["affected"].items())
+    nodes = ", ".join(f"{name} ({count:,})" for name, count in finding["nodes"].items())
+    entities = (
+        f"<p><strong>Services or components with errors or warnings</strong> {html.escape(affected)}</p>" if affected else ""
+    )
+    if nodes:
+        entities += f"<p><strong>Nodes with errors or warnings</strong> {html.escape(nodes)}</p>"
+    signals = "".join(
+        f"<li>{html.escape(reason)}</li>" for reason in finding["reasons"].split("; ") if reason
+    )
+    events = pd.DataFrame(finding["top_events"]).rename(columns={
+        "event_id": "Event", "count": "Count", "lift_vs_normal": "Relative frequency", "template": "Message pattern",
+    })
+    snippets = "".join(f"<pre>{html.escape(line)}</pre>" for line in finding["log_snippets"])
+    return f"""<article class="card">
+      <span class="pill {html.escape(severity, quote=True)}">{html.escape(label)}</span>
+      <h3>{html.escape(kind.replace('_', ' ').capitalize())}</h3>
+      <p class="muted">{html.escape(finding['window_start'])} to {html.escape(finding['window_end'])}</p>
+      <p>{html.escape(FINDING_EXPLANATIONS.get(kind, 'The detector flagged a change in this window.'))}</p>
+      <dl class="signals">{counts}</dl>
+      {entities}
+      <p><strong>Signals observed</strong></p><ul>{signals}</ul>
+      <details{' open' if show_evidence else ''}><summary>View log evidence and event patterns</summary>
+        <h4>Representative log lines</h4>{snippets or '<p class="muted">No log lines were available for this window.</p>'}
+        <h4>Event patterns in this window</h4>
+        <p class="muted">Relative frequency compares each pattern’s share in this window with its share across the run.</p>
+        {_t(events)}
+      </details>
+    </article>"""
 
 
 def build_report(R: dict, out_dir: str) -> dict:
@@ -155,7 +227,11 @@ def build_report(R: dict, out_dir: str) -> dict:
     }
 
     # ---------------- HTML
-    I = lambda k: f'<img src="data:image/png;base64,{img[k]}">' if img.get(k) else ""
+    def chart(key: str, description: str) -> str:
+        if not img[key]:
+            return ""
+        return f'<figure><img src="data:image/png;base64,{img[key]}" alt="{html.escape(description, quote=True)}"></figure>'
+
     kp = [("Lines", f"{ov['lines']:,}"), ("Time span", f"{ov['time_span_hours']} h"), ("Templates", ov["templates"]),
           ("Error lines", f"{ov['error_lines']:,}"), ("Anomalous windows", int(win["is_anomaly"].sum())),
           ("Incidents", len(R["early"]["incidents"]))]
@@ -165,36 +241,55 @@ def build_report(R: dict, out_dir: str) -> dict:
     findings_li = "".join(f"<li>{html.escape(b)}</li>" for b in R["insights"]["key_findings"])
     day2_li = "".join(f"<li>{html.escape(b)}</li>" for b in R["insights"]["day2_handoff"])
 
-    cards = []
-    for e in R["evidence"][:15]:
-        te = "".join(f"<tr><td>{html.escape(str(t['event_id']))}</td><td>{int(t['count'])}</td><td>{t['lift_vs_normal']}</td>"
-                     f"<td><code>{html.escape(str(t['template'])[:160])}</code></td></tr>" for t in e["top_events"])
-        sn = "".join(f"<pre>{html.escape(s)}</pre>" for s in e["log_snippets"])
-        aff = ", ".join(f"{k} ({v})" for k, v in e["affected"].items()) or "–"
-        nodes = (" · nodes: " + ", ".join(f"{k} ({v})" for k, v in e["nodes"].items())) if e["nodes"] else ""
-        m = e["metrics"]
-        cards.append(f"""<div class=card><span class="pill {e['severity']}">{e['severity']}</span>
-        <b>{html.escape(e['type'])}</b> &nbsp;<span class=muted>{e['window_start']} → {e['window_end']} · score {e['score']}</span>
-        <div><b>Why:</b> {html.escape(e['reasons'])}</div>
-        <div class=muted>volume {m['volume']} · errors {m['errors']} · warnings {m['warnings']} · error rate {m['error_rate']:.1%} · new events {m['new_events']}
-        {(' · p95 ' + format(m['resp_p95'], '.2f') + 's') if 'resp_p95' in m else ''}</div>
-        <div><b>Affected:</b> {html.escape(aff)}{html.escape(nodes)}</div>
-        <h3>Top contributing events (lift = share in this window ÷ overall share)</h3>
-        <table><tr><th>Event</th><th>Count</th><th>Lift</th><th>Template</th></tr>{te}</table>
-        <h3>Log evidence</h3>{sn}</div>""")
+    cards = "".join(_finding_card(e, show_evidence=i == 0) for i, e in enumerate(R["evidence"]))
+    ranked = '<p>Windows are ranked by severity and then by anomaly score. Higher deviation scores indicate larger changes from the detector’s baseline.</p>'
+    findings_section = ranked + cards if cards else '<p>No anomalous or informational windows were flagged.</p>'
 
     ew = R["early"]
-    pe = pd.DataFrame(ew["precursor_events"])
-    pm = pd.DataFrame(ew["precursor_metrics"])
-    inc = pd.DataFrame(ew["incidents"])
-    key_ev = R["key_events"].copy()
-    if len(key_ev):
-        key_ev["template"] = key_ev["template"].str.slice(0, 110)
-    val = ""
-    if R["validation"]:
-        val = "<h2>Validation against known failures (ground-truth labels)</h2><table><tr><th>Level</th><th>Precision</th><th>Recall</th><th>F1</th><th>TP</th><th>FP</th><th>FN</th></tr>" + "".join(
-            f"<tr><td>{k}</td><td>{v['precision']}</td><td>{v['recall']}</td><td>{v['f1']}</td><td>{v['TP']}</td><td>{v['FP']}</td><td>{v['FN']}</td></tr>"
-            for k, v in R["validation"].items() if isinstance(v, dict)) + "</table>"
+    warned = sum(incident["first_warning"] is not None for incident in ew["incidents"])
+    warning_summary = (
+        f"<p><strong>{warned} of {len(ew['incidents'])}</strong> detected incidents had an earlier flagged window within six windows of their start.</p>"
+        if ew["incidents"] else "<p>No incidents were available for warning analysis.</p>"
+    )
+    inc = pd.DataFrame([
+        {"Incident start": i["start"], "Incident type": i["type"].replace("_", " ").capitalize(),
+         "First earlier flag": i["first_warning"] or "No earlier flag",
+         "Earlier flag type": (i["first_warning_type"] or "").replace("_", " ").capitalize() or "—",
+         "Lead time": f"{i['warning_lead_minutes']:g} min" if i["first_warning"] else "—"}
+        for i in ew["incidents"]
+    ])
+    candidate_tables = ""
+    if ew["precursor_events"] or ew["precursor_metrics"]:
+        pe = pd.DataFrame(ew["precursor_events"]).rename(columns={
+            "event_id": "Event", "template": "Message pattern", "signal": "Signal",
+            "seen_before_incidents_pct": "Before incidents (%)",
+            "seen_in_quiet_windows_pct": "Comparison windows (%)",
+            "lift": "Lift", "median_lead_minutes": "Median lead (min)",
+        })
+        pm = pd.DataFrame(ew["precursor_metrics"]).rename(columns={
+            "metric": "Metric", "before_incidents": "Before incidents", "quiet_periods": "Comparison windows",
+            "ratio": "Ratio",
+        })
+        candidate_tables = f"""<details><summary>Compare event patterns and metrics before incidents</summary>
+        <p>Lift compares how often a pattern appeared before incidents with how often it appeared in other active windows outside the incident and lookback periods. It includes smoothing for rare events.</p>
+        <h3>Candidate event patterns</h3>{_t(pe)}
+        <h3>Metrics before incidents</h3>{_t(pm)}</details>"""
+    key_ev = R["key_events"].rename(columns={
+        "event_id": "Event", "template": "Message pattern", "signal": "Signal", "count": "Count",
+        "max_severity": "Highest log severity", "services": "Services",
+        "first_seen": "First seen", "last_seen": "Last seen",
+    })
+    level_labels = {"window_level": "Time windows", "session_level": "Sessions (blocks, instances or nodes)",
+                    "line_level_error_flag": "Individual log error flags"}
+    validation_rows = pd.DataFrame([
+        {"Compared unit": level_labels[k], "Precision": f"{v['precision']:.1%}", "Recall": f"{v['recall']:.1%}",
+         "F1": v["f1"], "Correct flags": v["TP"], "False flags": v["FP"], "Missed": v["FN"]}
+        for k, v in R["validation"].items() if k in level_labels
+    ])
+    val = (
+        "<p>Precision is the share of flags that matched a label. Recall is the share of labelled anomalies detected. F1 balances the two.</p>"
+        + _t(validation_rows) if not validation_rows.empty else "<p>No ground-truth comparison was available for this run.</p>"
+    )
     sess = ""
     if R["sessions"] is not None:
         s = R["sessions"].reset_index().head(15)
@@ -208,36 +303,48 @@ def build_report(R: dict, out_dir: str) -> dict:
                        **({"Labelled anomalous lines": f"{ov['labelled_anomalous_lines']} ({ov['labelled_anomaly_pct']}%)"} if "labelled_anomalous_lines" in ov else {}),
                        **({"Alert categories": ", ".join(f"{k} ({v})" for k, v in ov['alert_types'].items())} if "alert_types" in ov else {})}.items())
 
-    doc = f"""<!DOCTYPE html><html><head><meta charset=utf-8><title>LogPulse Day 1 report</title><style>{CSS}</style></head><body>
-<h1>LogPulse · Day 1: the system's eyes</h1>
-<p class=sub>{html.escape(os.path.basename(ing['file']))} · generated by the Log Analysis Agent</p>
-<div class=kpis>{kpis}</div>
-<h2>Key findings</h2><ul>{findings_li}</ul>
-<h2>1 · Ingest &amp; explore</h2><table>{ov_rows}</table>
-{I('levels')}
-<h2>2 · Parse &amp; structure</h2>
-<p>Raw lines → masked (IPs, block ids, UUIDs, numbers, paths) → Drain template mining → structured table
-(<code>{os.path.basename(paths['structured_logs'])}</code>) with timestamp, level, service, component, node, session id, event id, template, response time, HTTP status.</p>
-{I('templates')}
-<h2>3 · Key events &amp; baseline metrics</h2>
-{I('signals')}
-<h3>Important events (errors, warnings, restarts, timeouts)</h3>{_t(key_ev)}
-{I('timeline')}{I('latency')}{I('heat')}
-<h2>4 · Early anomalies with evidence</h2>
-<p class=muted>Detectors: rolling robust z-score (median/MAD of the previous 24 windows, threshold {3.5}) on volume, errors, error rate and p95 latency;
-new event types not seen in the baseline period; Isolation Forest on the window × event-type matrix. Volume spikes with no error or new-event change are classified as <b>benign</b>.</p>
-{''.join(cards) or '<p class=muted>No anomalies flagged.</p>'}
-{val}
-{sess}
-<h2>Early signals that indicate risk</h2>
-<p class=muted>Events and metrics that appear more often in the 6 windows before each incident than in quiet windows. These are candidate features for Day 2 prediction.</p>
-<h3>Incidents (merged consecutive medium/high windows)</h3>{_t(inc)}
-<h3>Precursor events</h3>{_t(pe)}
-<h3>Precursor metrics</h3>{_t(pm)}
-<h2>5 · Hand-off to Day 2</h2><ul>{day2_li}</ul>
-<p class=muted>Files: findings.json (evidence pack), window_metrics.csv, templates.csv, {os.path.basename(paths['structured_logs'])}{', session_scores.csv' if R['sessions'] is not None else ''}.</p>
-<h2>Agent trace</h2><table><tr><th>Step</th><th>Time</th><th>Result</th></tr>{trace}</table>
-</body></html>"""
+    doc = f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LogPulse findings</title><style>{CSS}</style></head><body>
+<header><div class="shell">
+  <h1>LogPulse findings</h1>
+  <p>{html.escape(os.path.basename(ing['file']))} · {html.escape(ing['format'].upper())} · {html.escape(R['window'])} windows</p>
+  <nav aria-label="Report sections"><a href="#overview">Overview</a><a href="#timeline">Timeline</a>
+    <a href="#findings">Findings</a><a href="#warnings">Earlier warning signals</a>
+    <a href="#patterns">Recurring patterns</a><a href="#validation">Validation</a></nav>
+</div></header>
+<main class="shell">
+  <section id="overview"><h2>Run overview</h2><div class="kpis">{kpis}</div>
+    <h3>Key findings</h3><ul>{findings_li}</ul>
+    <details><summary>View input and parsing details</summary><div class="table-wrap"><table>{ov_rows}</table></div>
+    {chart('levels', 'Number of log lines at each log level')}</details>
+  </section>
+  <section id="timeline"><h2>Activity timeline</h2>
+    <p>Compare total log volume with errors. Markers identify flagged windows, including informational spikes.</p>
+    {chart('timeline', 'Log volume, errors, error rate and flagged windows over time')}
+    {chart('latency', 'Median and 95th percentile response time by window')}
+    {chart('heat', 'Error counts by service or component over time')}
+  </section>
+  <section id="findings"><h2>Findings and evidence</h2>{findings_section}</section>
+  <section id="warnings"><h2>Earlier warning signals</h2>
+    {warning_summary}
+    <p>Lead time is the gap between an earlier flag and the start of a detected incident in the recorded logs. This analysis looks back after the incident has been identified.</p>
+    {_t(inc)}{candidate_tables}
+  </section>
+  <section id="patterns"><h2>Recurring message patterns</h2>
+    <p>LogPulse groups messages by replacing values such as IP addresses and block IDs with placeholders. Each event ID represents one recurring message pattern.</p>
+    {chart('templates', 'Most frequent message patterns, shown on a logarithmic scale')}
+    <details><summary>View important events and their signal types</summary>
+      {chart('signals', 'Number of log lines in each keyword signal category')}{_t(key_ev)}</details>
+  </section>
+  <section id="validation"><h2>Validation against known labels</h2>{val}{sess}</section>
+  <section id="run-details"><h2>Run details</h2>
+    <details><summary>View agent trace</summary><div class="table-wrap"><table><tr><th>Step</th><th>Time</th><th>Result</th></tr>{trace}</table></div></details>
+    <details><summary>View hand-off notes</summary><ul>{day2_li}</ul></details>
+    <p><a href="findings.json">Structured findings</a> · <a href="window_metrics.csv">Window metrics</a>
+    · <a href="templates.csv">Event templates</a> · <a href="findings.md">Markdown summary</a></p>
+  </section>
+</main></body></html>"""
     paths["report"] = os.path.join(out_dir, "report.html")
     with open(paths["report"], "w") as fh:
         fh.write(doc)

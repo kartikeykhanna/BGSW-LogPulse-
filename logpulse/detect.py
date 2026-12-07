@@ -266,6 +266,17 @@ def detect_sessions(df: pd.DataFrame, contamination: float = 0.03, seed: int = 4
     if s["session_id"].nunique() < 20:
         return None
     M = s.groupby(["session_id", "event_id"]).size().unstack(fill_value=0)
+    out = score_session_counts(M, contamination, seed, rare_th)
+    agg = s.groupby("session_id").agg(lines=("line_no", "size"), errors=("is_error", "sum"),
+                                      start=("timestamp", "min"), end=("timestamp", "max"))
+    out = out.join(agg)
+    if "label" in s and s["label"].notna().any():
+        out["label"] = s.groupby("session_id")["label"].max()
+    return out.sort_values("if_score", ascending=False)
+
+
+def score_session_counts(M: pd.DataFrame, contamination: float = 0.03, seed: int = 42,
+                         rare_th: float = 0.005) -> pd.DataFrame:
     feats = np.log1p(M.values)
     iso = IsolationForest(n_estimators=200, contamination=contamination, random_state=seed).fit(feats)
     out = pd.DataFrame(index=M.index)
@@ -274,13 +285,8 @@ def detect_sessions(df: pd.DataFrame, contamination: float = 0.03, seed: int = 4
     doc_freq = (M > 0).mean()
     rare = doc_freq[doc_freq < rare_th].index
     out["rare_events"] = (M[rare] > 0).sum(1) if len(rare) else 0
-    agg = s.groupby("session_id").agg(lines=("line_no", "size"), errors=("is_error", "sum"),
-                                      start=("timestamp", "min"), end=("timestamp", "max"))
-    out = out.join(agg)
     out["is_anomaly"] = ((out["if_outlier"] == 1) | (out["rare_events"] > 0)).astype(int)
-    if "label" in s and s["label"].notna().any():
-        out["label"] = s.groupby("session_id")["label"].max()
-    return out.sort_values("if_score", ascending=False)
+    return out
 
 
 def evaluate(pred: pd.Series, truth: pd.Series) -> dict:

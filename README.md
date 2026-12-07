@@ -31,6 +31,42 @@ Speed: about 35k lines/s on one core (500k lines in about 14 s). Full BGL (4.7M)
 
 Once dependencies and logs are available locally, the entire run works offline. Anomaly detection uses rules and Isolation Forest fitted locally on the input. The agent uses deterministic rules to write key findings from the computed metrics, highest-priority alert, and earlier warning signals. The HTML and Markdown reports show the findings alongside log evidence, and the JSON retains the structured results.
 
+## Chronological replay and local monitoring
+
+Run a chronological analysis of an archive using fixed windows. The ordinary batch command still generates the original benchmark report.
+
+```bash
+python run_day1.py --mode replay --input data/HDFS.log --format hdfs \
+  --window 1min --max-lines 500000 --labels data/preprocessed/anomaly_label.csv \
+  --out out/replay-hdfs
+open out/replay-hdfs/replay.html
+```
+
+The agent closes windows based on the latest event time minus the allowed lateness. The defaults are five-minute windows, 30 seconds of allowed lateness, eight accepted windows before a baseline is ready, and at most 24 windows in each rolling baseline. Appending input leaves the decisions for already-closed windows unchanged. An unfinished tail stays pending in the replay checkpoint. The reports count excluded late lines and lines without usable timestamps. Timestamps without a timezone are interpreted as UTC. Auto format uses the first nonblank line in these modes. Pass `--format` explicitly for files with a preamble.
+
+The report shows an all-logs profile and profiles for parsed services or components. Findings include observed values, expected ranges, severity, rule signals, and source file, generation, and line number. LogPulse records when a warning leads to an incident detected in the same scope and when the incident returns to normal. JSON and CSV exports contain the structured results. Session scoring runs after replay using the observed event counts and can be validated against HDFS block or OpenStack instance labels.
+
+### Test warnings against independent incident times
+
+Supply a CSV with a `timestamp` and `scope` for each known incident. Scope can be `all`, `service:DataNode`, or `component:<name>`. Use an evaluation start to reserve a later period for scoring and keep candidate discovery in the earlier period.
+
+```bash
+python run_day1.py --mode replay --input data/operations.log --window 5min \
+  --incidents data/known_incidents.csv --evaluation-start 2024-01-15T00:00:00Z \
+  --warning-horizon 30 --out out/replay-validation
+```
+
+Warning evaluation matches each warning to at most one incident in the same scope. It reports precision, incident recall, false warnings per day, misses, and lead time. Warnings near the end with insufficient follow-up are counted separately. Block labels measure session detection. An independent incident timestamp is needed to measure warning lead against an actual outcome.
+
+### Watch a growing log
+
+```bash
+python run_day1.py --mode watch --input data/operations.log --out out/local-monitor
+open out/local-monitor/monitor.html
+```
+
+Run the same command and output directory after restarting. The SQLite checkpoint stores the byte position, pending lines, templates, baselines, and incident state together with closed windows. The monitor drains a renamed file before following its replacement when the old file is still accessible. It reports possible gaps if a rotated file is gone or the active file was truncated. Use `--once` to consume complete lines and exit without advancing the clock to wall time. Reload the browser page to see each report update.
+
 ## How each Day-1 step is implemented
 | Slide step | Module | What it does |
 |---|---|---|
