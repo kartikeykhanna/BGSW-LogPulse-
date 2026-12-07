@@ -54,9 +54,3 @@ The LLM only sees the compact **evidence pack** (findings, anomalies with log sn
 `ait-aecid/anomaly-detection-log-datasets` gives hand-checked templates (`<dataset>_parse.py`), samples and baseline F1 scores (`evaluate.py`).
 Quote their baselines in the demo (count-vector clustering F1 ≈ 0.96 on HDFS, new-event detection F1 ≈ 0.99 on BGL).
 Use this agent for what their scripts don't do: time-window metrics, evidence, benign-vs-real classification, early-warning lead times and the agent/LLM layer.
-
-## Talking points for the Day-1 checkpoint
-1. **How we explored:** format, time range, services, levels, parse rate, number of templates, and the top templates chart.
-2. **Key patterns:** the dominant normal workflow templates, the error-prone services/nodes (heatmap) and the important events table.
-3. **Early risk signals:** the precursor events table (lift and lead minutes), the warning lead time per incident, and how benign spikes are filtered out.
-4. **Validation:** results against the provided known failure scenario or labels.
